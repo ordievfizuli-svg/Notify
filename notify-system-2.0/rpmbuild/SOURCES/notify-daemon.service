@@ -1,0 +1,18 @@
+[Unit]
+Description=Personal Notification Daemon v2.0
+After=network.target
+Requires=network.target
+
+[Service]
+Type=simple
+User=user-12-40
+Group=user-12-40
+ExecStart=/usr/bin/notify-daemon
+Restart=on-failure
+RestartSec=5
+StandardOutput=syslog
+StandardError=syslog
+SyslogIdentifier=notify-daemon
+
+[Install]
+WantedBy=multi-user.target

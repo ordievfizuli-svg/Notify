@@ -1,0 +1,125 @@
+#!/bin/bash
+# notify v2.0 - Утилита управления уведомлениями
+
+USER=$(whoami)
+DB_FILE="/var/spool/notify/$USER.notify"
+
+[ -f "$DB_FILE" ] || touch "$DB_FILE"
+
+show_help() {
+    echo "=== Система Персональных Уведомлений v2.0 ==="
+    echo "Команды:"
+    echo "  add \"сообщение\" [время]    - Добавить уведомление"
+    echo "  list                        - Список всех уведомлений"
+    echo "  pending                     - Только ожидающие"
+    echo "  remove ID                   - Удалить уведомление"
+    echo "  clear                       - Удалить все"
+    echo "  help                        - Справка"
+    echo ""
+    echo "Форматы времени:"
+    echo "  +10min      - через 10 минут"
+    echo "  +2h         - через 2 часа"
+    echo "  +3d         - через 3 дня"
+    echo "  +1w         - через 1 неделю"
+    echo "  +2m         - через 2 месяца"
+    echo "  +1y         - через 1 год"
+    echo "  15:30       - сегодня в 15:30"
+    echo "  tomorrow 14:00 - завтра в 14:00"
+}
+
+parse_time() {
+    local input="$1"
+    
+    if [[ "$input" =~ ^\+([0-9]+)(min|h|d|w|m|y)$ ]]; then
+        local value="${BASH_REMATCH[1]}"
+        local unit="${BASH_REMATCH[2]}"
+        
+        case $unit in
+            min) date -d "+$value minutes" +%s ;;
+            h)   date -d "+$value hours" +%s ;;
+            d)   date -d "+$value days" +%s ;;
+            w)   date -d "+$value weeks" +%s ;;
+            m)   date -d "+$value months" +%s ;;
+            y)   date -d "+$value years" +%s ;;
+        esac
+    elif [[ "$input" =~ ^[0-9]{1,2}:[0-9]{2}$ ]]; then
+        date -d "today $input" +%s
+    elif [[ "$input" =~ ^tomorrow\ [0-9]{1,2}:[0-9]{2}$ ]]; then
+        date -d "tomorrow ${input#tomorrow }" +%s
+    else
+        date -d "$input" +%s 2>/dev/null
+    fi
+}
+
+case "$1" in
+    add)
+        if [ -z "$2" ]; then
+            echo "Ошибка: укажите сообщение"
+            exit 1
+        fi
+        
+        MESSAGE="$2"
+        TIME_SPEC="${3:-+10min}"
+        TIMESTAMP=$(parse_time "$TIME_SPEC")
+        
+        if [ -z "$TIMESTAMP" ]; then
+            echo "Ошибка: неверный формат времени"
+            echo "Примеры: +10min, +2h, +3d, +1w, +2m, +1y, 15:30"
+            exit 1
+        fi
+        
+        echo "$TIMESTAMP|$MESSAGE|5|0" >> "$DB_FILE"
+        echo "✅ Добавлено: \"$MESSAGE\" на $(date -d "@$TIMESTAMP" '+%d.%m.%Y %H:%M')"
+        ;;
+        
+    list)
+        echo "=== Все уведомления ==="
+        echo "ID | Время          | Сообщение           | Статус"
+        echo "---+----------------+---------------------+--------"
+        NUM=1
+        while IFS='|' read -r ts msg pri shown; do
+            STATUS="⏳"
+            [ "$shown" = "1" ] && STATUS="✓"
+            [ $(date +%s) -ge $ts ] && [ "$shown" = "0" ] && STATUS="🔔"
+            printf "%-3d| %-14s| %-20s| %s\n" \
+                   "$NUM" \
+                   "$(date -d "@$ts" '+%d.%m %H:%M')" \
+                   "${msg:0:20}" \
+                   "$STATUS"
+            ((NUM++))
+        done < "$DB_FILE" 2>/dev/null
+        ;;
+        
+    pending)
+        echo "=== Ожидающие уведомления ==="
+        NUM=1
+        while IFS='|' read -r ts msg pri shown; do
+            if [ "$shown" = "0" ]; then
+                echo "$NUM. $(date -d "@$ts" '+%d.%m.%Y %H:%M'): $msg"
+                ((NUM++))
+            fi
+        done < "$DB_FILE" 2>/dev/null
+        ;;
+        
+    remove)
+        if ! [[ "$2" =~ ^[0-9]+$ ]]; then
+            echo "Ошибка: укажите номер уведомления"
+            exit 1
+        fi
+        
+        sed -i "${2}d" "$DB_FILE" 2>/dev/null
+        echo "✅ Уведомление #$2 удалено"
+        ;;
+        
+    clear)
+        read -p "Удалить ВСЕ уведомления? [y/N]: " CONFIRM
+        if [[ "$CONFIRM" =~ ^[Yy]$ ]]; then
+            > "$DB_FILE"
+            echo "✅ Все уведомления удалены"
+        fi
+        ;;
+        
+    *)
+        show_help
+        ;;
+esac

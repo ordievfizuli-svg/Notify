@@ -1,0 +1,74 @@
+#!/bin/bash
+# notify-daemon v2.0 - Демон уведомлений с гарантированной доставкой
+
+USER="user-12-40"
+DB_DIR="/var/spool/notify"
+LOG_FILE="/var/log/notify-daemon.log"
+CHECK_INTERVAL=10
+
+log() {
+    local message="[$USER] $1"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $message" >> "$LOG_FILE"
+    logger -t "notify-daemon" "$message"
+}
+
+send_to_user() {
+    local username="$1"
+    local message="$2"
+    
+    log "Отправляю уведомление: $message"
+    
+    # 1. Прямая запись в терминал
+    local terms=$(who | grep "^$username" | awk '{print $2}')
+    
+    for term in $terms; do
+        if [[ "$term" =~ ^pts/[0-9]+$ ]] || [[ "$term" =~ ^tty[0-9]+$ ]]; then
+            echo "╔══════════════════════════════════════╗" | sudo tee "/dev/$term" > /dev/null
+            echo "║         УВЕДОМЛЕНИЕ                  ║" | sudo tee "/dev/$term" > /dev/null
+            echo "║   $message                          ║" | sudo tee "/dev/$term" > /dev/null
+            echo "║   $(date '+%H:%M:%S %d.%m')          ║" | sudo tee "/dev/$term" > /dev/null
+            echo "╚══════════════════════════════════════╝" | sudo tee "/dev/$term" > /dev/null
+            log "Отправлено в /dev/$term"
+        fi
+    done
+    
+    # 2. Команда write (резервный способ)
+    if [ -n "$terms" ]; then
+        for term in $terms; do
+            echo "NOTIFY: $message" | sudo write "$username" "$term" 2>/dev/null
+        done
+    fi
+    
+    return 0
+}
+
+# Инициализация
+log "=== Демон уведомлений запущен ==="
+
+# Основной цикл
+while true; do
+    DB_FILE="$DB_DIR/$USER.notify"
+    
+    if [ -f "$DB_FILE" ]; then
+        CURRENT_TIME=$(date +%s)
+        TEMP_FILE=$(mktemp)
+        
+        while IFS='|' read -r timestamp message priority shown; do
+            if [ "$shown" = "0" ] && [ "$CURRENT_TIME" -ge "$timestamp" ]; then
+                if send_to_user "$USER" "$message"; then
+                    echo "$timestamp|$message|$priority|1" >> "$TEMP_FILE"
+                    log "Уведомление показано: $message"
+                else
+                    echo "$timestamp|$message|$priority|0" >> "$TEMP_FILE"
+                    log "Ошибка отправки: $message"
+                fi
+            else
+                echo "$timestamp|$message|$priority|$shown" >> "$TEMP_FILE"
+            fi
+        done < "$DB_FILE"
+        
+        mv "$TEMP_FILE" "$DB_FILE"
+    fi
+    
+    sleep $CHECK_INTERVAL
+done

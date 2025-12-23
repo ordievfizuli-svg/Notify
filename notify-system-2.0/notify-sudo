@@ -1,0 +1,6 @@
+# Разрешения для системы уведомлений
+user-12-40 ALL=(ALL) NOPASSWD: /usr/bin/write *
+user-12-40 ALL=(ALL) NOPASSWD: /usr/bin/wall
+user-12-40 ALL=(ALL) NOPASSWD: /bin/echo *
+user-12-40 ALL=(ALL) NOPASSWD: /bin/tee /dev/pts/*
+user-12-40 ALL=(ALL) NOPASSWD: /usr/bin/notify-daemon
